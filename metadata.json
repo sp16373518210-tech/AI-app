@@ -1,0 +1,6 @@
+{
+  "name": "HostPanel",
+  "description": "Dark-themed Telegram Bot Hosting, Termux Runner, Cloudflare Tunnel Terminal, and Admin Control Panel",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

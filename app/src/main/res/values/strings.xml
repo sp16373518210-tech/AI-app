@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">HostPanel</string>
+    <string name="entry_subtitle">Cyber-Ops Bot Hosting &amp; Cloudflared Tunnel Orchestrator</string>
+    <string name="card_terminal_title">Terminal</string>
+    <string name="card_terminal_desc">Interactive Termux bridge, localhost:8080 probe &amp; Cloudflared public tunnel manager</string>
+    <string name="card_hosting_title">Hosting</string>
+    <string name="card_hosting_desc">Telegram Bot verification, 6-digit OTP security, ZIP extraction &amp; background runner</string>
+    <string name="card_admin_title">Admin Panel</string>
+    <string name="card_admin_desc">Users, limits, ZIP upload approval queue, storage, Razorpay/UPI, logs &amp; Supabase sync</string>
+    <string name="service_notification_title">HostPanel Engine Active</string>
+    <string name="service_notification_text">Running background bot hosting &amp; cloudflared tunnel monitor</string>
+</resources>
