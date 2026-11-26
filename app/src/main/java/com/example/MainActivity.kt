@@ -238,6 +238,10 @@ fun HostPanelApp(
                         onAdminChatIdChange = viewModel::updateAdminChatIdInput,
                         onVerifyBotGetMe = viewModel::verifyBotWithGetMe,
                         onVerifyBotSandbox = viewModel::verifyBotInSandboxMode,
+                        onLoginChatIdDirectly = {
+                            viewModel.loginWithChatIdDirectly()
+                            viewModel.navigateTo(AppScreen.ADMIN)
+                        },
                         onSendSixDigitOtp = viewModel::sendSixDigitOtpToTelegram,
                         onOtpInputChange = viewModel::updateOtpInput,
                         onVerifyOtpLogin = viewModel::verifyOtpAndLogin,

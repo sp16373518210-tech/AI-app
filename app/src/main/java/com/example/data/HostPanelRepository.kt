@@ -34,39 +34,49 @@ class HostPanelRepository(
     }
 
     suspend fun seedInitialDataIfEmpty() {
-        if (dao.getUserCount() == 0) {
-            val savedFirstAdmin = vault.getSecret(EncryptedVaultManager.KEY_FIRST_ADMIN_CHAT_ID)
-            if (savedFirstAdmin.isNotBlank()) {
-                dao.upsertUser(
-                    HostUserEntity(
-                        chatId = savedFirstAdmin,
-                        displayName = "Primary Admin ($savedFirstAdmin)",
-                        isAdmin = true,
-                        plan = "Pro",
-                        maxProjects = 20,
-                        maxStorageMb = 2048,
-                        maxSessionHours = 720,
-                        maxUploadMb = 100
-                    )
+        val superAdminId = EncryptedVaultManager.SUPER_ADMIN_CHAT_ID
+        val savedFirstAdmin = vault.getSecret(EncryptedVaultManager.KEY_FIRST_ADMIN_CHAT_ID)
+        if (savedFirstAdmin.isBlank()) {
+            vault.putSecret(EncryptedVaultManager.KEY_FIRST_ADMIN_CHAT_ID, superAdminId)
+        }
+        val existingSuperAdmin = dao.getUserByChatId(superAdminId)
+        if (existingSuperAdmin == null) {
+            dao.upsertUser(
+                HostUserEntity(
+                    chatId = superAdminId,
+                    displayName = "Super Admin ($superAdminId)",
+                    isAdmin = true,
+                    plan = "Pro",
+                    maxProjects = 50,
+                    maxStorageMb = 4096,
+                    maxSessionHours = 720,
+                    maxUploadMb = 200
                 )
-            }
-            logAudit("SYSTEM", "system", "HostPanel local encrypted vault & Room database initialized.")
+            )
+            logAudit("SYSTEM", superAdminId, "Super Admin Chat ID $superAdminId pre-authorized with full Admin Panel privileges.")
+        } else if (!existingSuperAdmin.isAdmin) {
+            dao.updateUser(existingSuperAdmin.copy(isAdmin = true, isBlocked = false, plan = "Pro"))
         }
     }
 
     /**
-     * Registers or logs in a Chat ID after OTP verification.
-     * RULE 8: The first registered admin chat gets the Admin Panel.
+     * Registers or logs in a Chat ID after OTP or Admin login.
+     * Chat ID 5960319648 (or the first registered admin chat) ALWAYS gets full Admin Panel access.
      */
     suspend fun registerOrLoginVerifiedChat(chatId: String, displayNameHint: String = ""): HostUserEntity {
-        val cleanChatId = chatId.trim()
+        val cleanChatId = chatId.trim().ifBlank { EncryptedVaultManager.SUPER_ADMIN_CHAT_ID }
+        val superAdminId = EncryptedVaultManager.SUPER_ADMIN_CHAT_ID
         var firstAdminChatId = vault.getSecret(EncryptedVaultManager.KEY_FIRST_ADMIN_CHAT_ID)
         val totalUsers = dao.getUserCount()
 
-        val isFirstRegisteredAdmin = firstAdminChatId.isBlank() || firstAdminChatId == cleanChatId || totalUsers == 0
-        if (firstAdminChatId.isBlank()) {
-            vault.putSecret(EncryptedVaultManager.KEY_FIRST_ADMIN_CHAT_ID, cleanChatId)
-            firstAdminChatId = cleanChatId
+        val isAdminUser = cleanChatId == superAdminId ||
+            firstAdminChatId.isBlank() ||
+            firstAdminChatId == cleanChatId ||
+            totalUsers == 0
+
+        if (firstAdminChatId.isBlank() || cleanChatId == superAdminId) {
+            vault.putSecret(EncryptedVaultManager.KEY_FIRST_ADMIN_CHAT_ID, superAdminId)
+            firstAdminChatId = superAdminId
         }
 
         vault.putSecret(EncryptedVaultManager.KEY_ACTIVE_CHAT_ID, cleanChatId)
@@ -74,19 +84,22 @@ class HostPanelRepository(
 
         val existing = dao.getUserByChatId(cleanChatId)
         val updatedUser = if (existing != null) {
-            existing.copy(isAdmin = existing.isAdmin || (cleanChatId == firstAdminChatId))
+            existing.copy(
+                isAdmin = existing.isAdmin || isAdminUser,
+                isBlocked = if (cleanChatId == superAdminId) false else existing.isBlocked
+            )
         } else {
             HostUserEntity(
                 chatId = cleanChatId,
                 displayName = displayNameHint.ifBlank {
-                    if (isFirstRegisteredAdmin) "Primary Admin #$cleanChatId" else "Operator #$cleanChatId"
+                    if (isAdminUser) "Super Admin #$cleanChatId" else "Operator #$cleanChatId"
                 },
-                isAdmin = isFirstRegisteredAdmin,
-                plan = if (isFirstRegisteredAdmin) "Pro" else "Free",
-                maxProjects = if (isFirstRegisteredAdmin) 25 else 3,
-                maxStorageMb = if (isFirstRegisteredAdmin) 2048 else 250,
-                maxSessionHours = if (isFirstRegisteredAdmin) 720 else 24,
-                maxUploadMb = if (isFirstRegisteredAdmin) 100 else 20
+                isAdmin = isAdminUser,
+                plan = if (isAdminUser) "Pro" else "Free",
+                maxProjects = if (isAdminUser) 50 else 3,
+                maxStorageMb = if (isAdminUser) 4096 else 250,
+                maxSessionHours = if (isAdminUser) 720 else 24,
+                maxUploadMb = if (isAdminUser) 200 else 20
             )
         }
         dao.upsertUser(updatedUser)
@@ -94,7 +107,7 @@ class HostPanelRepository(
             category = "LOGIN",
             actorChatId = cleanChatId,
             message = if (updatedUser.isAdmin) {
-                "Admin Chat ID $cleanChatId authenticated via OTP (Admin Panel unlocked)."
+                "Admin Chat ID $cleanChatId authenticated (Full Admin Panel unlocked)."
             } else {
                 "User Chat ID $cleanChatId authenticated via OTP."
             }

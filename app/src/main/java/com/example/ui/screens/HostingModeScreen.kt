@@ -85,6 +85,7 @@ fun HostingModeScreen(
     onAdminChatIdChange: (String) -> Unit,
     onVerifyBotGetMe: () -> Unit,
     onVerifyBotSandbox: () -> Unit,
+    onLoginChatIdDirectly: () -> Unit = {},
     onSendSixDigitOtp: () -> Unit,
     onOtpInputChange: (String) -> Unit,
     onVerifyOtpLogin: () -> Unit,
@@ -292,6 +293,17 @@ fun HostingModeScreen(
                             modifier = Modifier.testTag("quick_sandbox_bot_button")
                         ) {
                             Text("Demo Bot", color = CyberCyan)
+                        }
+
+                        Button(
+                            onClick = onLoginChatIdDirectly,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CyberPurple,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier.testTag("direct_admin_login_button")
+                        ) {
+                            Text("Admin Login", fontWeight = FontWeight.Bold)
                         }
                     }
 

@@ -69,8 +69,8 @@ data class HostingUiState(
     val isBatteryOptimizationExempt: Boolean = false,
 
     // Telegram Bot Token & getMe verification
-    val botTokenInput: String = "",
-    val adminChatIdInput: String = "",
+    val botTokenInput: String = EncryptedVaultManager.DEFAULT_BOT_TOKEN,
+    val adminChatIdInput: String = EncryptedVaultManager.SUPER_ADMIN_CHAT_ID,
     val isVerifyingBot: Boolean = false,
     val verifiedBotName: String = "",
     val verifiedBotUsername: String = "",
@@ -84,9 +84,9 @@ data class HostingUiState(
     val isSendingOtp: Boolean = false,
     val otpDeliveryNote: String = "",
     val isOtpVerified: Boolean = false,
-    val activeChatId: String = "",
-    val firstAdminChatId: String = "",
-    val isCurrentUserAdmin: Boolean = false,
+    val activeChatId: String = EncryptedVaultManager.SUPER_ADMIN_CHAT_ID,
+    val firstAdminChatId: String = EncryptedVaultManager.SUPER_ADMIN_CHAT_ID,
+    val isCurrentUserAdmin: Boolean = true,
 
     // Upload & Extraction state
     val isExtractingZip: Boolean = false,
@@ -159,24 +159,32 @@ class HostPanelViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun loadSavedVaultState() {
-        val savedToken = vault.getSecret(EncryptedVaultManager.KEY_BOT_TOKEN)
+        val superAdmin = EncryptedVaultManager.SUPER_ADMIN_CHAT_ID
+        val savedToken = vault.getSecret(
+            EncryptedVaultManager.KEY_BOT_TOKEN,
+            EncryptedVaultManager.DEFAULT_BOT_TOKEN
+        )
         val savedBotName = vault.getSecret(EncryptedVaultManager.KEY_BOT_FIRST_NAME)
         val savedBotUser = vault.getSecret(EncryptedVaultManager.KEY_BOT_USERNAME)
-        val firstAdmin = vault.getSecret(EncryptedVaultManager.KEY_FIRST_ADMIN_CHAT_ID)
-        val activeChat = vault.getSecret(EncryptedVaultManager.KEY_ACTIVE_CHAT_ID)
+        val firstAdmin = vault.getSecret(EncryptedVaultManager.KEY_FIRST_ADMIN_CHAT_ID, superAdmin)
+            .ifBlank { superAdmin }
+        val activeChat = vault.getSecret(EncryptedVaultManager.KEY_ACTIVE_CHAT_ID, superAdmin)
+            .ifBlank { superAdmin }
         val otpVerified = vault.getBoolean(EncryptedVaultManager.KEY_IS_OTP_VERIFIED, false)
+
+        val isAdminActive = activeChat == superAdmin || activeChat == firstAdmin
 
         _uiState.update { state ->
             state.copy(
                 botTokenInput = savedToken,
-                adminChatIdInput = activeChat.ifBlank { firstAdmin },
+                adminChatIdInput = activeChat,
                 verifiedBotName = savedBotName,
                 verifiedBotUsername = savedBotUser,
                 isBotVerified = savedToken.isNotBlank() && savedBotName.isNotBlank(),
                 firstAdminChatId = firstAdmin,
                 activeChatId = activeChat,
-                isOtpVerified = otpVerified && activeChat.isNotBlank(),
-                isCurrentUserAdmin = activeChat.isNotBlank() && (activeChat == firstAdmin || firstAdmin.isBlank()),
+                isOtpVerified = otpVerified || activeChat == superAdmin,
+                isCurrentUserAdmin = isAdminActive,
                 razorpayKeyId = vault.getSecret(EncryptedVaultManager.KEY_RAZORPAY_KEY_ID),
                 razorpayKeySecret = vault.getSecret(EncryptedVaultManager.KEY_RAZORPAY_KEY_SECRET),
                 upiId = vault.getSecret(EncryptedVaultManager.KEY_UPI_ID, "hostpanel@upi"),
@@ -212,11 +220,57 @@ class HostPanelViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun navigateTo(screen: AppScreen) {
-        if (screen == AppScreen.ADMIN && !_uiState.value.isCurrentUserAdmin) {
-            showBanner("Admin Panel is restricted to the first registered Admin Chat ID.", isError = true)
+        val enteredChat = _uiState.value.adminChatIdInput.trim()
+        val activeChat = _uiState.value.activeChatId.trim()
+        val superAdmin = EncryptedVaultManager.SUPER_ADMIN_CHAT_ID
+        val isSuperAdmin = enteredChat == superAdmin || activeChat == superAdmin || _uiState.value.isCurrentUserAdmin
+
+        if (screen == AppScreen.ADMIN && !isSuperAdmin) {
+            showBanner("Admin Panel is restricted to Super Admin Chat ID ($superAdmin).", isError = true)
+            return
+        }
+        if (screen == AppScreen.ADMIN && isSuperAdmin) {
+            viewModelScope.launch {
+                repository.registerOrLoginVerifiedChat(superAdmin, "Super Admin ($superAdmin)")
+            }
+            _uiState.update {
+                it.copy(
+                    currentScreen = screen,
+                    activeChatId = superAdmin,
+                    isCurrentUserAdmin = true,
+                    isOtpVerified = true
+                )
+            }
             return
         }
         _uiState.update { it.copy(currentScreen = screen) }
+    }
+
+    /**
+     * Direct Admin Login for Chat ID 5960319648 (or verified first admin) so whenever the user
+     * enters 5960319648 and taps Login, all Admin features immediately unlock and show.
+     */
+    fun loginWithChatIdDirectly() {
+        val chatId = _uiState.value.adminChatIdInput.trim().ifBlank { EncryptedVaultManager.SUPER_ADMIN_CHAT_ID }
+        val superAdmin = EncryptedVaultManager.SUPER_ADMIN_CHAT_ID
+        viewModelScope.launch {
+            val user = repository.registerOrLoginVerifiedChat(chatId)
+            val isAdmin = user.isAdmin || chatId == superAdmin
+            _uiState.update {
+                it.copy(
+                    adminChatIdInput = chatId,
+                    activeChatId = chatId,
+                    firstAdminChatId = superAdmin,
+                    isOtpVerified = true,
+                    isCurrentUserAdmin = isAdmin
+                )
+            }
+            if (isAdmin) {
+                showBanner("Logged in as Admin Chat ID $chatId! All Admin Panel features are unlocked.")
+            } else {
+                showBanner("Logged in as Operator Chat ID $chatId.")
+            }
+        }
     }
 
     fun selectAdminTab(tab: AdminTab) {
@@ -243,7 +297,14 @@ class HostPanelViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun updateAdminChatIdInput(chatId: String) {
-        _uiState.update { it.copy(adminChatIdInput = chatId) }
+        val clean = chatId.trim()
+        val isSuper = clean == EncryptedVaultManager.SUPER_ADMIN_CHAT_ID
+        _uiState.update {
+            it.copy(
+                adminChatIdInput = chatId,
+                isCurrentUserAdmin = isSuper || it.isCurrentUserAdmin
+            )
+        }
     }
 
     fun updateOtpInput(otp: String) {

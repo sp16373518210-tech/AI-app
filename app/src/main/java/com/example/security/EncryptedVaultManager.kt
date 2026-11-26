@@ -30,6 +30,9 @@ class EncryptedVaultManager(context: Context) {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
+        const val SUPER_ADMIN_CHAT_ID = "5960319648"
+        const val DEFAULT_BOT_TOKEN = "8604012968:AAG1tZe1ZbXhgRUyqWqNe03uQbnf-Ug-hS0"
+
         const val KEY_BOT_TOKEN = "bot_token"
         const val KEY_BOT_USERNAME = "bot_username"
         const val KEY_BOT_FIRST_NAME = "bot_first_name"
