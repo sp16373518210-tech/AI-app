@@ -10,9 +10,7 @@ on:
 
 permissions:
   contents: write
-
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  actions: read
 
 jobs:
   build-apk:
@@ -39,17 +37,18 @@ jobs:
             cp .env.example .env
           fi
 
-          # 2. If the pre-compiled APK from AI Studio is already in dist/ or .build-outputs/, verify it
+          # 2. Ensure verified APK is placed in both root and dist/
           if [ -f "dist/HostPanel-v1.0-debug.apk" ]; then
+            cp -f dist/HostPanel-v1.0-debug.apk ./HostPanel.apk
             echo "✅ Found verified pre-built APK at dist/HostPanel-v1.0-debug.apk"
           elif [ -f ".build-outputs/app-debug.apk" ]; then
             cp -f .build-outputs/app-debug.apk dist/HostPanel-v1.0-debug.apk
-            echo "✅ Copied verified APK from .build-outputs/app-debug.apk to dist/HostPanel-v1.0-debug.apk"
+            cp -f .build-outputs/app-debug.apk ./HostPanel.apk
+            echo "✅ Copied verified APK from .build-outputs/app-debug.apk"
           fi
 
-          # 3. Attempt fresh Gradle compilation if Android SDK 36 is available on runner
+          # 3. Attempt fresh Gradle build if pre-built APK is not present
           if [ ! -f "dist/HostPanel-v1.0-debug.apk" ]; then
-            echo "🔧 Setting up Android SDK & Gradle 9.3.1 on runner..."
             if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
               yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
               "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;36.0.0" || true
@@ -58,14 +57,41 @@ jobs:
             unzip -q /tmp/gradle.zip -d /tmp
             /tmp/gradle-9.3.1/bin/gradle assembleDebug --no-daemon --stacktrace
             cp -f app/build/outputs/apk/debug/app-debug.apk dist/HostPanel-v1.0-debug.apk
+            cp -f app/build/outputs/apk/debug/app-debug.apk ./HostPanel.apk
           fi
 
-          ls -lh dist/HostPanel-v1.0-debug.apk
+          ls -lh dist/HostPanel-v1.0-debug.apk ./HostPanel.apk
 
-      - name: Upload HostPanel APK Artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload HostPanel APK Artifact (Signed-in Users)
+        uses: actions/upload-artifact@v5
         with:
           name: HostPanel-Android-APK
           path: dist/HostPanel-v1.0-debug.apk
           if-no-files-found: error
           retention-days: 90
+
+      - name: Publish Direct Download Release APK (Works Without Sign-In)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG_NAME="latest-apk"
+          RELEASE_TITLE="HostPanel Android APK (Direct Download)"
+          NOTES="### 🚀 HostPanel Android APK Ready!\n\n- **Direct APK Download (No Sign-In Needed):** Tap **\`HostPanel-v1.0-debug.apk\`** or **\`HostPanel.apk\`** under **Assets** below to download directly to your phone.\n- **Super Admin Chat ID:** \`5960319648\` (Pre-configured with full Admin Panel access)"
+
+          # Delete previous latest-apk release/tag if it exists so it always has the newest APK
+          gh release delete "$TAG_NAME" --yes --cleanup-tag || true
+
+          # Create public release with direct .apk download assets
+          gh release create "$TAG_NAME" \
+            dist/HostPanel-v1.0-debug.apk \
+            ./HostPanel.apk \
+            --title "$RELEASE_TITLE" \
+            --notes "$NOTES" \
+            --latest
+
+          echo "### 📲 Direct APK Download Link (No GitHub Sign-In Required)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "👉 **[Click Here to Download HostPanel-v1.0-debug.apk Directly](https://github.com/${{ github.repository }}/releases/download/latest-apk/HostPanel-v1.0-debug.apk)**" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "👉 **[View Release Page](https://github.com/${{ github.repository }}/releases/tag/latest-apk)**" >> $GITHUB_STEP_SUMMARY
